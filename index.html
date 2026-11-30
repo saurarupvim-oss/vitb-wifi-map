@@ -107,15 +107,28 @@
 
       try {
         const testFile = "test-4mb.bin";
-        const pingStart = performance.now();
-        await fetch(`${testFile}?t=${Date.now()}`, { method: "HEAD", cache: "no-store" });
-        latestPing = Math.round(performance.now() - pingStart);
 
+        // Warm up connection once so cold start does not inflate ping
+        await fetch(`${testFile}?warmup=${Date.now()}`, { cache: "no-store" });
+
+        // Measure ping over 3 quick HEAD requests and take the lowest time
+        const pings = [];
+        for (let i = 0; i < 3; i++) {
+          const pStart = performance.now();
+          await fetch(`${testFile}?ping=${Date.now()}_${i}`, {
+            method: "HEAD",
+            cache: "no-store"
+          });
+          pings.push(Math.round(performance.now() - pStart));
+        }
+        latestPing = Math.min(...pings);
+
+        // Measure download time for the 4 MB file
         const dlStart = performance.now();
-        const res = await fetch(`${testFile}?t=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`${testFile}?dl=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
-        const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.001);
+        const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.25);
         latestSpeed = Number(((blob.size * 8) / (elapsedSec * 1_000_000)).toFixed(2));
 
         document.getElementById("pingOut").textContent = `${latestPing} ms`;
