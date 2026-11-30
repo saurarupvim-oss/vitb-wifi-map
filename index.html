@@ -73,6 +73,15 @@
     let draftMarker = null;
     let latestPing = null;
     let latestSpeed = null;
+    const savedMarkers = [];
+
+    // Helper: pick marker color based on download speed (Mbps)
+    function getSpeedColor(mbps) {
+      if (mbps === null || mbps === undefined || Number.isNaN(Number(mbps))) return "#3b82f6";
+      if (Number(mbps) >= 15) return "#10b981"; // Fast (green)
+      if (Number(mbps) >= 5) return "#f59e0b";  // Moderate / capped (amber)
+      return "#ef4444";                         // Slow (red)
+    }
 
     // 3. Let user click map to place a pin
     map.on("click", (e) => {
@@ -81,25 +90,32 @@
         `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
 
       if (draftMarker) map.removeLayer(draftMarker);
-      draftMarker = L.marker(e.latlng).addTo(map).bindPopup("New Spot Selected").openPopup();
+      draftMarker = L.circleMarker(e.latlng, {
+        radius: 9,
+        color: "#ffffff",
+        weight: 2,
+        fillColor: "#3b82f6",
+        fillOpacity: 0.9
+      }).addTo(map).bindPopup("New Spot Selected").openPopup();
     });
 
-    // 4. Measure Ping & Download Speed (uses 1MB test file; switch to remote URL on GitHub Pages)
+    // 4. Measure Ping & Download Speed using 4MB test file
     async function runSpeedTest() {
       const btn = document.getElementById("testBtn");
       btn.disabled = true;
-      btn.textContent = "Testing...";
+      btn.textContent = "Testing (4 MB)...";
 
       try {
-        const testFile = "test-1mb.bin"; // Change to "test-4mb.bin" if preferred
+        const testFile = "test-4mb.bin";
         const pingStart = performance.now();
         await fetch(`${testFile}?t=${Date.now()}`, { method: "HEAD", cache: "no-store" });
         latestPing = Math.round(performance.now() - pingStart);
 
         const dlStart = performance.now();
         const res = await fetch(`${testFile}?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
-        const elapsedSec = (performance.now() - dlStart) / 1000;
+        const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.001);
         latestSpeed = Number(((blob.size * 8) / (elapsedSec * 1_000_000)).toFixed(2));
 
         document.getElementById("pingOut").textContent = `${latestPing} ms`;
@@ -124,15 +140,26 @@
         return;
       }
 
+      savedMarkers.forEach((m) => map.removeLayer(m));
+      savedMarkers.length = 0;
+
       data.forEach((spot) => {
-        L.marker([spot.lat, spot.lng])
+        const marker = L.circleMarker([spot.lat, spot.lng], {
+          radius: 9,
+          color: "#0f172a",
+          weight: 2,
+          fillColor: getSpeedColor(spot.download_mbps),
+          fillOpacity: 0.9
+        })
           .addTo(map)
           .bindPopup(
             `<strong>${spot.label}</strong><br/>` +
             `Speed: ${spot.download_mbps ?? "--"} Mbps | Ping: ${spot.ping_ms ?? "--"} ms<br/>` +
             `<small>${spot.notes || "No notes"}</small>`
           );
+        savedMarkers.push(marker);
       });
+
       document.getElementById("status").textContent = `${data.length} spots mapped`;
     }
 
@@ -170,6 +197,9 @@
       document.getElementById("spotNotes").value = "";
       loadPins();
     }
+
+    loadPins();
+  </script>
 
     loadPins();
   </script>
