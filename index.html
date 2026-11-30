@@ -103,10 +103,10 @@
     async function runSpeedTest() {
       const btn = document.getElementById("testBtn");
       btn.disabled = true;
-      btn.textContent = "Testing (4 MB)...";
+      btn.textContent = "Testing (16 MB)...";
 
       try {
-        const testFile = "test-4mb.bin";
+        const testFile = "test-16mb.bin";
 
         // Warm up connection once so cold start does not inflate ping
         await fetch(`${testFile}?warmup=${Date.now()}`, { cache: "no-store" });
@@ -130,7 +130,7 @@
           const res = await fetch(`${testFile}?dl=${Date.now()}_${r}`, { cache: "no-store" });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const blob = await res.blob();
-          const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.4);
+          const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.1);
           speeds.push((blob.size * 8) / (elapsedSec * 1_000_000));
         }
 
