@@ -123,13 +123,19 @@
         }
         latestPing = Math.min(...pings);
 
-        // Measure download time for the 4 MB file
-        const dlStart = performance.now();
-        const res = await fetch(`${testFile}?dl=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.25);
-        latestSpeed = Number(((blob.size * 8) / (elapsedSec * 1_000_000)).toFixed(2));
+        // Run two downloads and average them so a single burst does not spike speed
+        const speeds = [];
+        for (let r = 0; r < 2; r++) {
+          const dlStart = performance.now();
+          const res = await fetch(`${testFile}?dl=${Date.now()}_${r}`, { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.4);
+          speeds.push((blob.size * 8) / (elapsedSec * 1_000_000));
+        }
+
+        const avgSpeed = speeds.reduce((a, b) => a + b, 0) / speeds.length;
+        latestSpeed = Number(avgSpeed.toFixed(2));
 
         document.getElementById("pingOut").textContent = `${latestPing} ms`;
         document.getElementById("speedOut").textContent = `${latestSpeed} Mbps`;
@@ -140,7 +146,6 @@
         btn.textContent = "1. Run Wi-Fi Speed Test";
       }
     }
-
     // 5. Load all existing pins from Supabase SQL table
     async function loadPins() {
       const { data, error } = await db
