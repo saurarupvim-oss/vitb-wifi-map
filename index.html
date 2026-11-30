@@ -108,10 +108,8 @@
       try {
         const testFile = "test-16mb.bin";
 
-        // Warm up connection once so cold start does not inflate ping
         await fetch(`${testFile}?warmup=${Date.now()}`, { cache: "no-store" });
 
-        // Measure ping over 3 quick HEAD requests and take the lowest time
         const pings = [];
         for (let i = 0; i < 3; i++) {
           const pStart = performance.now();
@@ -123,15 +121,27 @@
         }
         latestPing = Math.min(...pings);
 
-        // Run two downloads and average them so a single burst does not spike speed
         const speeds = [];
         for (let r = 0; r < 2; r++) {
           const dlStart = performance.now();
           const res = await fetch(`${testFile}?dl=${Date.now()}_${r}`, { cache: "no-store" });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const blob = await res.blob();
-          const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.1);
-          speeds.push((blob.size * 8) / (elapsedSec * 1_000_000));
+
+          let receivedBytes = 0;
+          if (res.body && res.body.getReader) {
+            const reader = res.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              receivedBytes += value.byteLength;
+            }
+          } else {
+            const blob = await res.blob();
+            receivedBytes = blob.size;
+          }
+
+          const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.25);
+          speeds.push((receivedBytes * 8) / (elapsedSec * 1_000_000));
         }
 
         const avgSpeed = speeds.reduce((a, b) => a + b, 0) / speeds.length;
