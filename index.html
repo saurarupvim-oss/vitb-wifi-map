@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VIT Bhopal Crowdsourced Wi-Fi Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; height: 100vh; }
+    header { padding: 12px 16px; background: #1e293b; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 1.05rem; }
+    #status { font-size: 0.85rem; color: #94a3b8; }
+    .main { display: flex; flex: 1; overflow: hidden; }
+    #map { flex: 1; height: 100%; }
+    .sidebar { width: 320px; background: #1e293b; padding: 16px; border-left: 1px solid #334155; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    label { font-size: 0.8rem; color: #cbd5e1; display: block; margin-bottom: 4px; }
+    input, textarea { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 0.9rem; }
+    button { padding: 10px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; background: #3b82f6; color: white; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.save-btn { background: #10b981; }
+    .metrics { background: #0f172a; padding: 10px; border-radius: 6px; font-size: 0.85rem; line-height: 1.6; }
+    @media (max-width: 768px) { .main { flex-direction: column; } .sidebar { width: 100%; height: 48%; border-left: none; border-top: 1px solid #334155; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>VIT Bhopal Wi-Fi Speed Map</h1>
+    <span id="status">Loading pins...</span>
+  </header>
+
+  <div class="main">
+    <div id="map"></div>
+    <div class="sidebar">
+      <div class="metrics">
+        <div>Selected Pin: <strong id="coordsText">Click anywhere on the map</strong></div>
+        <div>Ping: <strong id="pingOut">--</strong> | Speed: <strong id="speedOut">--</strong></div>
+      </div>
+
+      <button id="testBtn" onclick="runSpeedTest()">1. Run Wi-Fi Speed Test</button>
+
+      <div>
+        <label for="spotLabel">Location Name (e.g., AB2 Library, Block 8A)</label>
+        <input id="spotLabel" type="text" placeholder="AB2 Library 2nd Floor" />
+      </div>
+
+      <div>
+        <label for="spotNotes">Notes (SSID, LAN/Wi-Fi cap, stability)</label>
+        <textarea id="spotNotes" rows="2" placeholder="VITB-Student, capped ~7.5 Mbps"></textarea>
+      </div>
+
+      <button id="saveBtn" class="save-btn" onclick="savePin()">2. Save Pin to Cloud Map</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // 1. Connect to your Supabase project
+    const SUPABASE_URL = "https://bezydbecembjxqrpyloz.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_Q_8xlnDaEUy1Tb0rBtyqdQ_ntNBTU4O";
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // 2. Initialize Leaflet map centered on VIT Bhopal (Kothri Kalan)
+    const VITB_COORDS = [23.0774, 76.8513];
+    const map = L.map("map").setView(VITB_COORDS, 16);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    let selectedLatLng = null;
+    let draftMarker = null;
+    let latestPing = null;
+    let latestSpeed = null;
+
+    // 3. Let user click map to place a pin
+    map.on("click", (e) => {
+      selectedLatLng = e.latlng;
+      document.getElementById("coordsText").textContent =
+        `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+
+      if (draftMarker) map.removeLayer(draftMarker);
+      draftMarker = L.marker(e.latlng).addTo(map).bindPopup("New Spot Selected").openPopup();
+    });
+
+    // 4. Measure Ping & Download Speed (uses 1MB test file; switch to remote URL on GitHub Pages)
+    async function runSpeedTest() {
+      const btn = document.getElementById("testBtn");
+      btn.disabled = true;
+      btn.textContent = "Testing...";
+
+      try {
+        const testFile = "test-1mb.bin"; // Change to "test-4mb.bin" if preferred
+        const pingStart = performance.now();
+        await fetch(`${testFile}?t=${Date.now()}`, { method: "HEAD", cache: "no-store" });
+        latestPing = Math.round(performance.now() - pingStart);
+
+        const dlStart = performance.now();
+        const res = await fetch(`${testFile}?t=${Date.now()}`, { cache: "no-store" });
+        const blob = await res.blob();
+        const elapsedSec = (performance.now() - dlStart) / 1000;
+        latestSpeed = Number(((blob.size * 8) / (elapsedSec * 1_000_000)).toFixed(2));
+
+        document.getElementById("pingOut").textContent = `${latestPing} ms`;
+        document.getElementById("speedOut").textContent = `${latestSpeed} Mbps`;
+      } catch (err) {
+        alert("Speed test failed: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "1. Run Wi-Fi Speed Test";
+      }
+    }
+
+    // 5. Load all existing pins from Supabase SQL table
+    async function loadPins() {
+      const { data, error } = await db
+        .from("wifi_spots")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        document.getElementById("status").textContent = "DB Error: " + error.message;
+        return;
+      }
+
+      data.forEach((spot) => {
+        L.marker([spot.lat, spot.lng])
+          .addTo(map)
+          .bindPopup(
+            `<strong>${spot.label}</strong><br/>` +
+            `Speed: ${spot.download_mbps ?? "--"} Mbps | Ping: ${spot.ping_ms ?? "--"} ms<br/>` +
+            `<small>${spot.notes || "No notes"}</small>`
+          );
+      });
+      document.getElementById("status").textContent = `${data.length} spots mapped`;
+    }
+
+    // 6. Save new pin + speed reading to Supabase
+    async function savePin() {
+      const label = document.getElementById("spotLabel").value.trim();
+      const notes = document.getElementById("spotNotes").value.trim();
+
+      if (!selectedLatLng) return alert("Click on the map first to drop a pin!");
+      if (!label) return alert("Enter a location name (e.g., AB1, Library).");
+
+      const saveBtn = document.getElementById("saveBtn");
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+
+      const { error } = await db.from("wifi_spots").insert([{
+        label,
+        lat: selectedLatLng.lat,
+        lng: selectedLatLng.lng,
+        ping_ms: latestPing,
+        download_mbps: latestSpeed,
+        notes
+      }]);
+
+      saveBtn.disabled = false;
+      saveBtn.textContent = "2. Save Pin to Cloud Map";
+
+      if (error) {
+        alert("Save failed: " + error.message);
+        return;
+      }
+
+      if (draftMarker) map.removeLayer(draftMarker);
+      document.getElementById("spotLabel").value = "";
+      document.getElementById("spotNotes").value = "";
+      loadPins();
+    }
+
+    loadPins();
+  </script>
+</body>
+</html>
