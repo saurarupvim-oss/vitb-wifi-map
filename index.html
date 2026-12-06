@@ -421,6 +421,30 @@
       overflow-y: auto;
     }
 
+    .spot-item {
+      background: var(--panel-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .spot-item:hover {
+      border-color: var(--accent);
+    }
+
+    .spot-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
     .spot-meta {
       font-size: 11px;
       color: var(--muted);
@@ -573,14 +597,213 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    const SUPABASE_URL = "https://bezydbecembjxqrpyloz.supabase.co";
+    const SUPABASE_API_KEY = "sb_publishable_Q_8xlnDaEUy1Tb0rBtyqdQ_ntNBTU4O";
+    const REST_ENDPOINT = `${SUPABASE_URL}/rest/v1/wifi_spots`;
+    const STORAGE_KEY = "vitb_wifi_spots_v1";
+
     let latestPing = null;
     let latestSpeed = null;
     let selectedLatLng = null;
+    let spots = [];
+    let activeFilter = "all";
+    let mapInstance = null;
+    let savedPinsLayer = null;
+
+    function supabaseHeaders(extra = {}) {
+      return {
+        apikey: SUPABASE_API_KEY,
+        Authorization: `Bearer ${SUPABASE_API_KEY}`,
+        ...extra
+      };
+    }
 
     function speedColor(mbps) {
       if (mbps >= 15) return "#4ade80";
       if (mbps >= 5) return "#facc15";
       return "#f87171";
+    }
+
+    function matchesFilter(spot, filter) {
+      if (filter === "all") return true;
+      const spd = Number(spot.download_mbps ?? spot.speedMbps ?? 0);
+      if (filter === "fast") return spd >= 15;
+      if (filter === "mid") return spd >= 5 && spd < 15;
+      if (filter === "slow") return spd < 5;
+      return true;
+    }
+
+    function saveLocalBackup() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(spots));
+      } catch (_) {}
+    }
+
+    function loadLocalBackup() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (_) {}
+      return [];
+    }
+
+    function renderSavedPins() {
+      if (!savedPinsLayer || !mapInstance) return;
+      savedPinsLayer.clearLayers();
+
+      const filtered = spots.filter((s) => matchesFilter(s, activeFilter));
+      filtered.forEach((spot) => {
+        const mbps = spot.download_mbps ?? spot.speedMbps;
+        const ping = spot.ping_ms ?? spot.pingMs;
+        const loc = spot.location ?? spot.name ?? "Campus Spot";
+        const color = speedColor(Number(mbps ?? 0));
+
+        const marker = L.circleMarker([spot.lat, spot.lng], {
+          radius: 8,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: color,
+          fillOpacity: 0.95
+        });
+
+        const speedLabel = mbps != null ? `${mbps} Mbps` : "No speed test";
+        const pingLabel = ping != null ? `${ping} ms` : "--";
+        marker.bindPopup(
+          `<strong>${loc}</strong><br/>Download: ${speedLabel} · RTT: ${pingLabel}` +
+          (spot.notes ? `<br/><span>${spot.notes}</span>` : "")
+        );
+
+        marker.on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          marker.openPopup();
+        });
+
+        marker.addTo(savedPinsLayer);
+      });
+
+      const listEl = document.getElementById("spotList");
+      const countEl = document.getElementById("spotCount");
+      countEl.textContent = `${spots.length} ${spots.length === 1 ? "spot" : "spots"} mapped`;
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="spot-meta">No spots match "${activeFilter}". Click the map and save a pin.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered
+        .map((spot) => {
+          const mbps = spot.download_mbps ?? spot.speedMbps;
+          const ping = spot.ping_ms ?? spot.pingMs;
+          const loc = spot.location ?? spot.name ?? "Campus Spot";
+          const spdText = mbps != null ? `${mbps} Mbps` : "-- Mbps";
+          const color = speedColor(Number(mbps ?? 0));
+          return `
+            <div class="spot-item" data-spot-id="${spot.id}">
+              <div class="spot-title">
+                <span>${loc}</span>
+                <span style="color:${color};font-variant-numeric:tabular-nums;">${spdText}</span>
+              </div>
+              <div class="spot-meta">${spot.notes || "No notes"} · ${ping != null ? ping + " ms" : "-- ms"}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      listEl.querySelectorAll("[data-spot-id]").forEach((item) => {
+        item.addEventListener("click", () => {
+          const found = spots.find((s) => String(s.id) === item.getAttribute("data-spot-id"));
+          if (found && mapInstance) {
+            mapInstance.flyTo([found.lat, found.lng], 18, { duration: 0.5 });
+          }
+        });
+      });
+    }
+
+    async function loadPins() {
+      try {
+        const res = await fetch(`${REST_ENDPOINT}?select=*&order=created_at.desc`, {
+          method: "GET",
+          headers: supabaseHeaders()
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        spots = Array.isArray(data) ? data : [];
+        saveLocalBackup();
+        renderSavedPins();
+      } catch (err) {
+        console.warn("REST loadPins fallback:", err.message);
+        spots = loadLocalBackup();
+        renderSavedPins();
+      }
+    }
+
+    async function savePin() {
+      const saveBtn = document.getElementById("saveBtn");
+      const nameInput = document.getElementById("locName");
+      const notesInput = document.getElementById("locNotes");
+      const location = nameInput.value.trim();
+      const notes = notesInput.value.trim();
+
+      if (!selectedLatLng) {
+        alert("Select a location on the map or from VITB Places first.");
+        return;
+      }
+      if (!location) {
+        alert("Please enter a Location name.");
+        nameInput.focus();
+        return;
+      }
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+
+      const payload = {
+        location,
+        notes,
+        lat: Number(selectedLatLng.lat),
+        lng: Number(selectedLatLng.lng),
+        download_mbps: latestSpeed,
+        ping_ms: latestPing
+      };
+
+      try {
+        const res = await fetch(REST_ENDPOINT, {
+          method: "POST",
+          headers: supabaseHeaders({
+            "Content-Type": "application/json",
+            Prefer: "return=representation"
+          }),
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`HTTP ${res.status}: ${errText}`);
+        }
+
+        const createdRows = await res.json();
+        const savedRow = Array.isArray(createdRows) && createdRows[0]
+          ? createdRows[0]
+          : { ...payload, id: Date.now() };
+
+        spots.unshift(savedRow);
+        saveLocalBackup();
+        renderSavedPins();
+        notesInput.value = "";
+      } catch (err) {
+        spots.unshift({ ...payload, id: Date.now() });
+        saveLocalBackup();
+        renderSavedPins();
+        alert("Saved locally (Supabase REST error): " + err.message);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "2. Save Pin to Map";
+      }
     }
 
     (function setupMap() {
@@ -611,6 +834,9 @@
         maxZoom: 18,
         layers: [satelliteLayer, satelliteLabelsLayer]
       });
+
+      mapInstance = map;
+      savedPinsLayer = L.layerGroup().addTo(map);
 
       setTimeout(() => map.invalidateSize(), 150);
       window.addEventListener("resize", () => map.invalidateSize());
@@ -745,9 +971,11 @@
       });
 
       function syncFilterButtons(filterValue) {
+        activeFilter = filterValue;
         document.querySelectorAll("[data-filter]").forEach((el) => {
           el.classList.toggle("active", el.getAttribute("data-filter") === filterValue);
         });
+        renderSavedPins();
       }
 
       document.querySelectorAll("[data-filter]").forEach((btn) => {
@@ -755,6 +983,10 @@
           syncFilterButtons(btn.getAttribute("data-filter"));
         });
       });
+
+      document.getElementById("saveBtn").addEventListener("click", savePin);
+
+      loadPins();
     })();
 
     async function measureLatencyMs(testFile) {
