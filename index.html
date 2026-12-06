@@ -352,42 +352,10 @@
       overflow-y: auto;
     }
 
-    .spot-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 9px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      cursor: pointer;
-      text-align: left;
-      font-family: inherit;
-    }
-
-    .spot-item:hover {
-      border-color: var(--border-strong);
-      background: #e7e7e0;
-    }
-
-    .spot-name {
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ink);
-    }
-
     .spot-meta {
       font-size: 11px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
-    }
-
-    .spot-speed {
-      font-size: 12px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
     }
 
     @media (max-width: 920px) {
@@ -501,49 +469,53 @@
   <script>
     const satelliteLayer = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 19, attribution: "Tiles &copy; Esri" }
+      { maxZoom: 18, attribution: "Tiles &copy; Esri" }
+    );
+
+    const satelliteLabelsLayer = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 18, opacity: 0.9 }
     );
 
     const streetLayer = L.tileLayer(
       "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }
+      { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }
     );
 
     const map = L.map("map", {
       center: [23.07385, 76.8558],
       zoom: 17,
-      layers: [satelliteLayer]
+      maxZoom: 18,
+      layers: [satelliteLayer, satelliteLabelsLayer]
     });
 
-    let usingSatellite = true;
-    const layerBtn = document.getElementById("layerToggle");
-    layerBtn.addEventListener("click", () => {
-      if (usingSatellite) {
-        map.removeLayer(satelliteLayer);
-        streetLayer.addTo(map);
-        layerBtn.textContent = "Street";
-      } else {
-        map.removeLayer(streetLayer);
-        satelliteLayer.addTo(map);
-        layerBtn.textContent = "Satellite";
-      }
-      usingSatellite = !usingSatellite;
-    });
+    const VITB_PLACES = [
+      { name: "Academic Block 2 (AB2)", lat: 23.07365, lng: 76.85585 },
+      { name: "Academic Block 1 (AB1)", lat: 23.07445, lng: 76.85510 },
+      { name: "Academic Block 3 (AB3)", lat: 23.07315, lng: 76.85490 },
+      { name: "Multi-Purpose Hall (MPH)", lat: 23.07495, lng: 76.85595 },
+      { name: "Boys Hostel Area", lat: 23.07540, lng: 76.85430 },
+      { name: "Mayuri Mess & Canteen", lat: 23.07510, lng: 76.85485 },
+      { name: "Girls Hostel Area", lat: 23.07250, lng: 76.85670 },
+      { name: "Sports Ground", lat: 23.07460, lng: 76.85680 }
+    ];
 
+    const placeMarkersLayer = L.layerGroup().addTo(map);
+    let showCampusPlaces = true;
     let latestPing = null;
     let latestSpeed = null;
     let selectedLatLng = null;
     let draftMarker = null;
 
-    map.on("click", (e) => {
-      selectedLatLng = e.latlng;
+    function selectLocation(lat, lng, suggestedName = "") {
+      selectedLatLng = { lat, lng };
       document.getElementById("pinCoords").textContent =
-        `Pin: ${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+        `Pin: ${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
 
       if (draftMarker) {
-        draftMarker.setLatLng(e.latlng);
+        draftMarker.setLatLng([lat, lng]);
       } else {
-        draftMarker = L.circleMarker(e.latlng, {
+        draftMarker = L.circleMarker([lat, lng], {
           radius: 8,
           color: "#ffffff",
           weight: 2.5,
@@ -551,85 +523,36 @@
           fillOpacity: 0.95
         }).addTo(map);
       }
-    });
 
-    function speedColor(mbps) {
-      if (mbps >= 15) return "#16a34a";
-      if (mbps >= 5) return "#d97706";
-      return "#dc2626";
-    }
-
-    async function runSpeedTest() {
-      const btn = document.getElementById("testBtn");
-      const status = document.getElementById("statusPill");
-      btn.disabled = true;
-      btn.textContent = "Testing (8 MB)... 0%";
-      status.textContent = "Running";
-      document.getElementById("pingOut").textContent = "...";
-      document.getElementById("speedOut").textContent = "...";
-
-      try {
-        const testFile = "test-8mb.bin";
-        const expectedBytes = 8_388_608;
-
-        await fetch(`${testFile}?warmup=${Date.now()}`, { cache: "no-store" });
-
-        const pings = [];
-        for (let i = 0; i < 3; i++) {
-          const pStart = performance.now();
-          await fetch(`${testFile}?ping=${Date.now()}_${i}`, {
-            method: "HEAD",
-            cache: "no-store"
-          });
-          pings.push(Math.round(performance.now() - pStart));
-        }
-        latestPing = Math.min(...pings);
-        document.getElementById("pingOut").textContent = `${latestPing} ms`;
-
-        const dlStart = performance.now();
-        const res = await fetch(`${testFile}?dl=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-        let receivedBytes = 0;
-        if (res.body && res.body.getReader) {
-          const reader = res.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            receivedBytes += value.byteLength;
-            const pct = Math.min(100, Math.round((receivedBytes / expectedBytes) * 100));
-            btn.textContent = `Testing (8 MB)... ${pct}%`;
-          }
-        } else {
-          const blob = await res.blob();
-          receivedBytes = blob.size;
-        }
-
-        const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.25);
-        const speedMbps = (receivedBytes * 8) / (elapsedSec * 1_000_000);
-        latestSpeed = Number(speedMbps.toFixed(2));
-
-        document.getElementById("speedOut").textContent = `${latestSpeed} Mbps`;
-        document.getElementById("speedOut").style.color = speedColor(latestSpeed);
-        status.textContent = "Complete";
-      } catch (err) {
-        alert("Speed test failed: " + err.message);
-        document.getElementById("pingOut").textContent = "--";
-        document.getElementById("speedOut").textContent = "--";
-        document.getElementById("speedOut").style.color = "";
-        status.textContent = "Error";
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "1. Run Speed Test (8 MB)";
+      if (suggestedName) {
+        document.getElementById("locName").value = suggestedName;
       }
     }
 
-    document.querySelectorAll("[data-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("[data-filter]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
+    function focusAndSelectPlace(place, zoomLevel = 17) {
+      map.flyTo([place.lat, place.lng], zoomLevel, { duration: 0.6 });
+      selectLocation(place.lat, place.lng, place.name);
+    }
+
+    VITB_PLACES.forEach((place) => {
+      const marker = L.circleMarker([place.lat, place.lng], {
+        radius: 6,
+        color: "#141413",
+        weight: 1.5,
+        fillColor: "#ffffff",
+        fillOpacity: 0.92
+      }).bindTooltip(place.name, { direction: "top" });
+
+      marker.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        focusAndSelectPlace(place, 17);
       });
+
+      marker.addTo(placeMarkersLayer);
     });
-  </script>
-</body>
-</html>
+
+    const rightGroup = document.querySelector(".floating-bar .floating-group:last-child");
+
+    const placeSelect = document.createElement("select");
+    placeSelect.id = "placeJumpSelect";
+    placeSelect.
