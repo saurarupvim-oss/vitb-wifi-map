@@ -489,6 +489,46 @@
       layers: [satelliteLayer, satelliteLabelsLayer]
     });
 
+    const satelliteLayer = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 18, attribution: "Tiles &copy; Esri" }
+    );
+
+    const satelliteLabelsLayer = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 18, opacity: 0.9 }
+    );
+
+    const streetLayer = L.tileLayer(
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }
+    );
+
+    const map = L.map("map", {
+      center: [23.07385, 76.8558],
+      zoom: 17,
+      maxZoom: 18,
+      layers: [satelliteLayer, satelliteLabelsLayer]
+    });
+
+    let usingSatellite = true;
+    const layerBtn = document.getElementById("layerToggle");
+
+    // If satellite tiles error out, fall back to street tiles automatically
+    let tileErrors = 0;
+    satelliteLayer.on("tileerror", () => {
+      tileErrors++;
+      if (tileErrors >= 4 && usingSatellite) {
+        map.removeLayer(satelliteLayer);
+        map.removeLayer(satelliteLabelsLayer);
+        streetLayer.addTo(map);
+        layerBtn.textContent = "Street (Fallback)";
+        usingSatellite = false;
+      }
+    });
+
+    const VITB_PLACES = [
+
     const VITB_PLACES = [
       { name: "Academic Block 2 (AB2)", lat: 23.07365, lng: 76.85585 },
       { name: "Academic Block 1 (AB1)", lat: 23.07445, lng: 76.85510 },
