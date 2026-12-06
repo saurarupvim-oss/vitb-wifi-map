@@ -110,14 +110,14 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       overflow: hidden;
-      min-height: 520px;
+      height: 620px;
       box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04);
     }
 
     #map {
       width: 100%;
       height: 100%;
-      min-height: 520px;
+      background: #dfe6ec;
     }
 
     .floating-bar {
@@ -137,8 +137,9 @@
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
+      align-items: center;
       pointer-events: auto;
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(10px);
       padding: 5px;
       border-radius: var(--radius-md);
@@ -146,7 +147,7 @@
       box-shadow: 0 4px 14px rgba(20, 20, 19, 0.08);
     }
 
-    .chip-btn {
+    .chip-btn, .place-select {
       border: 0;
       background: transparent;
       color: var(--muted);
@@ -157,6 +158,11 @@
       border-radius: var(--radius-sm);
       cursor: pointer;
       transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .place-select {
+      background: var(--surface-subtle);
+      color: var(--ink);
     }
 
     .chip-btn:hover {
@@ -174,7 +180,7 @@
       bottom: 14px;
       left: 12px;
       z-index: 500;
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(10px);
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-md);
@@ -314,295 +320,4 @@
       padding: 10px 14px;
       border-radius: var(--radius-sm);
       border: 1px solid transparent;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.14s ease, opacity 0.14s ease;
-    }
-
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-    }
-
-    .btn-primary:hover:not(:disabled) {
-      background: var(--accent-hover);
-    }
-
-    .btn-dark {
-      background: var(--ink);
-      color: #fff;
-    }
-
-    .btn-dark:hover:not(:disabled) {
-      background: #272725;
-    }
-
-    .spot-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 220px;
-      overflow-y: auto;
-    }
-
-    .spot-meta {
-      font-size: 11px;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    @media (max-width: 920px) {
-      .main-grid {
-        grid-template-columns: 1fr;
-        padding: 12px;
-        gap: 12px;
-      }
-      .map-card, #map {
-        min-height: 360px;
-      }
-      .floating-bar {
-        flex-direction: column;
-        align-items: flex-start;
-      }
-    }
-  </style>
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">V</span>
-      <span>VIT Bhopal Wi-Fi Map</span>
-    </div>
-    <div class="topbar-right">
-      <span class="pill" id="spotCount">0 spots mapped</span>
-      <span class="pill">8 MB test</span>
-    </div>
-  </header>
-
-  <main class="main-grid">
-    <section class="map-card" aria-label="Campus Wi-Fi Map">
-      <div class="floating-bar">
-        <div class="floating-group" role="group" aria-label="Speed filter">
-          <button class="chip-btn active" type="button" data-filter="all">All</button>
-          <button class="chip-btn" type="button" data-filter="fast">15+ Mbps</button>
-          <button class="chip-btn" type="button" data-filter="mid">5–15 Mbps</button>
-          <button class="chip-btn" type="button" data-filter="slow">&lt;5 Mbps</button>
-        </div>
-        <div class="floating-group">
-          <button class="chip-btn active" id="layerToggle" type="button">Satellite</button>
-        </div>
-      </div>
-
-      <div id="map"></div>
-
-      <div class="legend-card">
-        <div class="legend-item"><span class="dot" style="background: var(--fast);"></span>Fast (15+)</div>
-        <div class="legend-item"><span class="dot" style="background: var(--mid);"></span>Moderate (5–15)</div>
-        <div class="legend-item"><span class="dot" style="background: var(--slow);"></span>Slow (&lt;5)</div>
-      </div>
-    </section>
-
-    <aside class="sidebar">
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Speed Telemetry</span>
-          <span class="pill" id="statusPill">Ready</span>
-        </div>
-
-        <div class="coords-box" id="pinCoords">Pin: Click anywhere on the satellite map</div>
-
-        <div class="stats-grid">
-          <div class="stat-box">
-            <div class="stat-label">Ping</div>
-            <div class="stat-value" id="pingOut">--</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Download</div>
-            <div class="stat-value" id="speedOut">--</div>
-          </div>
-        </div>
-
-        <button class="btn btn-primary" id="testBtn" type="button" onclick="runSpeedTest()">
-          1. Run Speed Test (8 MB)
-        </button>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Log Campus Spot</span>
-        </div>
-
-        <div class="field">
-          <label for="locName">Location</label>
-          <input id="locName" type="text" placeholder="e.g., AB2 Library 2nd Floor" />
-        </div>
-
-        <div class="field">
-          <label for="locNotes">Notes (SSID, band, stability)</label>
-          <textarea id="locNotes" placeholder="e.g., VITB-Student, steady ~8 Mbps"></textarea>
-        </div>
-
-        <button class="btn btn-dark" id="saveBtn" type="button">
-          2. Save Pin to Map
-        </button>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Recent Spots</span>
-        </div>
-        <div class="spot-list" id="spotList">
-          <div class="spot-meta">Click a pin on the map or add a new reading above.</div>
-        </div>
-      </div>
-    </aside>
-  </main>
-
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script>
-    const satelliteLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 18, attribution: "Tiles &copy; Esri" }
-    );
-
-    const satelliteLabelsLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 18, opacity: 0.9 }
-    );
-
-    const streetLayer = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }
-    );
-
-    const map = L.map("map", {
-      center: [23.07385, 76.8558],
-      zoom: 17,
-      maxZoom: 18,
-      layers: [satelliteLayer, satelliteLabelsLayer]
-    });
-
-    window.addEventListener("error", (e) => {
-      const box = document.getElementById("pinCoords");
-      if (box) box.textContent = "Error: " + (e.message || "Script error");
-    });
-
-    if (typeof L === "undefined") {
-      const box = document.getElementById("pinCoords");
-      if (box) box.textContent = "Error: Leaflet (L) failed to load from CDN";
-    }
-
-    const satelliteLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 18, attribution: "Tiles &copy; Esri" }
-    );
-
-    const satelliteLabelsLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 18, opacity: 0.9 }
-    );
-
-    const streetLayer = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }
-    );
-
-    const map = L.map("map", {
-      center: [23.07385, 76.8558],
-      zoom: 17,
-      maxZoom: 18,
-      layers: [satelliteLayer, satelliteLabelsLayer]
-    });
-
-    let usingSatellite = true;
-    const layerBtn = document.getElementById("layerToggle");
-
-    // If satellite tiles error out, fall back to street tiles automatically
-    let tileErrors = 0;
-    satelliteLayer.on("tileerror", () => {
-      tileErrors++;
-      if (tileErrors >= 4 && usingSatellite) {
-        map.removeLayer(satelliteLayer);
-        map.removeLayer(satelliteLabelsLayer);
-        streetLayer.addTo(map);
-        layerBtn.textContent = "Street (Fallback)";
-        usingSatellite = false;
-      }
-    });
-
-    const VITB_PLACES = [
-
-    const VITB_PLACES = [
-      { name: "Academic Block 2 (AB2)", lat: 23.07365, lng: 76.85585 },
-      { name: "Academic Block 1 (AB1)", lat: 23.07445, lng: 76.85510 },
-      { name: "Academic Block 3 (AB3)", lat: 23.07315, lng: 76.85490 },
-      { name: "Multi-Purpose Hall (MPH)", lat: 23.07495, lng: 76.85595 },
-      { name: "Boys Hostel Area", lat: 23.07540, lng: 76.85430 },
-      { name: "Mayuri Mess & Canteen", lat: 23.07510, lng: 76.85485 },
-      { name: "Girls Hostel Area", lat: 23.07250, lng: 76.85670 },
-      { name: "Sports Ground", lat: 23.07460, lng: 76.85680 }
-    ];
-
-    const placeMarkersLayer = L.layerGroup().addTo(map);
-    let showCampusPlaces = true;
-    let latestPing = null;
-    let latestSpeed = null;
-    let selectedLatLng = null;
-    let draftMarker = null;
-
-    function selectLocation(lat, lng, suggestedName = "") {
-      selectedLatLng = { lat, lng };
-      document.getElementById("pinCoords").textContent =
-        `Pin: ${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
-
-      if (draftMarker) {
-        draftMarker.setLatLng([lat, lng]);
-      } else {
-        draftMarker = L.circleMarker([lat, lng], {
-          radius: 8,
-          color: "#ffffff",
-          weight: 2.5,
-          fillColor: "#008ad6",
-          fillOpacity: 0.95
-        }).addTo(map);
-      }
-
-      if (suggestedName) {
-        document.getElementById("locName").value = suggestedName;
-      }
-    }
-
-    function focusAndSelectPlace(place, zoomLevel = 17) {
-      map.flyTo([place.lat, place.lng], zoomLevel, { duration: 0.6 });
-      selectLocation(place.lat, place.lng, place.name);
-    }
-
-    VITB_PLACES.forEach((place) => {
-      const marker = L.circleMarker([place.lat, place.lng], {
-        radius: 6,
-        color: "#141413",
-        weight: 1.5,
-        fillColor: "#ffffff",
-        fillOpacity: 0.92
-      }).bindTooltip(place.name, { direction: "top" });
-
-      marker.on("click", (e) => {
-        L.DomEvent.stopPropagation(e);
-        focusAndSelectPlace(place, 17);
-      });
-
-      marker.addTo(placeMarkersLayer);
-    });
-
-    const rightGroup = document.querySelector(".floating-bar .floating-group:last-child");
-
-    const placeSelect = document.createElement("select");
-    placeSelect.id = "placeJumpSelect";
-    placeSelect.
+      font-family
