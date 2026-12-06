@@ -489,6 +489,16 @@
       layers: [satelliteLayer, satelliteLabelsLayer]
     });
 
+    window.addEventListener("error", (e) => {
+      const box = document.getElementById("pinCoords");
+      if (box) box.textContent = "Error: " + (e.message || "Script error");
+    });
+
+    if (typeof L === "undefined") {
+      const box = document.getElementById("pinCoords");
+      if (box) box.textContent = "Error: Leaflet (L) failed to load from CDN";
+    }
+
     const satelliteLayer = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       { maxZoom: 18, attribution: "Tiles &copy; Esri" }
