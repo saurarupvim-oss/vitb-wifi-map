@@ -592,16 +592,16 @@
 
       const satelliteLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        { maxZoom: 18, attribution: "Tiles &copy; Esri" }
+        { maxZoom: 18, crossOrigin: true, attribution: "Tiles &copy; Esri" }
       );
 
       const satelliteLabelsLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-        { maxZoom: 18, opacity: 0.9 }
+        { maxZoom: 18, opacity: 0.9, crossOrigin: true }
       );
 
       const streetLayer = L.tileLayer(
-        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }
       );
 
@@ -613,6 +613,7 @@
       });
 
       setTimeout(() => map.invalidateSize(), 150);
+      window.addEventListener("resize", () => map.invalidateSize());
 
       const VITB_PLACES = [
         { name: "Academic Block 2 (AB2)", lat: 23.07365, lng: 76.85585 },
@@ -699,32 +700,45 @@
 
       let usingSatellite = true;
       const layerBtn = document.getElementById("layerToggle");
+      function switchToStreet(label = "Street") {
+        map.removeLayer(satelliteLayer);
+        map.removeLayer(satelliteLabelsLayer);
+        streetLayer.addTo(map);
+        layerBtn.textContent = label;
+        usingSatellite = false;
+      }
+
+      function switchToSatellite() {
+        map.removeLayer(streetLayer);
+        satelliteLayer.addTo(map);
+        satelliteLabelsLayer.addTo(map);
+        layerBtn.textContent = "Satellite";
+        usingSatellite = true;
+      }
+
       layerBtn.addEventListener("click", () => {
         if (usingSatellite) {
-          map.removeLayer(satelliteLayer);
-          map.removeLayer(satelliteLabelsLayer);
-          streetLayer.addTo(map);
-          layerBtn.textContent = "Street";
+          switchToStreet("Street");
         } else {
-          map.removeLayer(streetLayer);
-          satelliteLayer.addTo(map);
-          satelliteLabelsLayer.addTo(map);
-          layerBtn.textContent = "Satellite";
+          switchToSatellite();
         }
-        usingSatellite = !usingSatellite;
       });
 
       let tileErrors = 0;
+      let anyTileLoaded = false;
+      satelliteLayer.on("tileload", () => { anyTileLoaded = true; });
       satelliteLayer.on("tileerror", () => {
         tileErrors++;
-        if (tileErrors >= 4 && usingSatellite) {
-          map.removeLayer(satelliteLayer);
-          map.removeLayer(satelliteLabelsLayer);
-          streetLayer.addTo(map);
-          layerBtn.textContent = "Street (Fallback)";
-          usingSatellite = false;
+        if (tileErrors >= 2 && usingSatellite) {
+          switchToStreet("Street (Fallback)");
         }
       });
+
+      setTimeout(() => {
+        if (!anyTileLoaded && usingSatellite) {
+          switchToStreet("Street (Fallback)");
+        }
+      }, 4000);
 
       map.on("click", (e) => {
         selectLocation(e.latlng.lat, e.latlng.lng);
