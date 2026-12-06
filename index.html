@@ -617,3 +617,212 @@
       const VITB_PLACES = [
         { name: "Academic Block 2 (AB2)", lat: 23.07365, lng: 76.85585 },
         { name: "Academic Block 1 (AB1)", lat: 23.07445, lng: 76.85510 },
+        { name: "Academic Block 3 (AB3)", lat: 23.07315, lng: 76.85490 },
+        { name: "Multi-Purpose Hall (MPH)", lat: 23.07495, lng: 76.85595 },
+        { name: "Boys Hostel Area", lat: 23.07540, lng: 76.85430 },
+        { name: "Mayuri Mess & Canteen", lat: 23.07510, lng: 76.85485 },
+        { name: "Girls Hostel Area", lat: 23.07250, lng: 76.85670 },
+        { name: "Sports Ground", lat: 23.07460, lng: 76.85680 }
+      ];
+
+      const placeMarkersLayer = L.layerGroup().addTo(map);
+      let showCampusPlaces = true;
+      let draftMarker = null;
+
+      function selectLocation(lat, lng, suggestedName = "") {
+        selectedLatLng = { lat, lng };
+        coordsBox.textContent = `Pin: ${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
+
+        if (draftMarker) {
+          draftMarker.setLatLng([lat, lng]);
+        } else {
+          draftMarker = L.circleMarker([lat, lng], {
+            radius: 8,
+            color: "#ffffff",
+            weight: 2.5,
+            fillColor: "#38bdf8",
+            fillOpacity: 0.95
+          }).addTo(map);
+        }
+
+        if (suggestedName) {
+          document.getElementById("locName").value = suggestedName;
+        }
+      }
+
+      function focusAndSelectPlace(place) {
+        map.flyTo([place.lat, place.lng], 17, { duration: 0.6 });
+        selectLocation(place.lat, place.lng, place.name);
+      }
+
+      const placeSelect = document.getElementById("placeJumpSelect");
+      VITB_PLACES.forEach((place, idx) => {
+        const marker = L.circleMarker([place.lat, place.lng], {
+          radius: 6,
+          color: "#0b0d12",
+          weight: 1.5,
+          fillColor: "#facc15",
+          fillOpacity: 0.95
+        }).bindTooltip(place.name, { direction: "top" });
+
+        marker.on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          focusAndSelectPlace(place);
+        });
+
+        marker.addTo(placeMarkersLayer);
+
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = place.name;
+        placeSelect.appendChild(opt);
+      });
+
+      placeSelect.addEventListener("change", (e) => {
+        const idx = Number(e.target.value);
+        if (!Number.isNaN(idx) && VITB_PLACES[idx]) {
+          focusAndSelectPlace(VITB_PLACES[idx]);
+        }
+      });
+
+      const placesBtn = document.getElementById("placesToggle");
+      placesBtn.addEventListener("click", () => {
+        showCampusPlaces = !showCampusPlaces;
+        placesBtn.classList.toggle("active", showCampusPlaces);
+        placeSelect.style.display = showCampusPlaces ? "" : "none";
+        if (showCampusPlaces) {
+          placeMarkersLayer.addTo(map);
+        } else {
+          map.removeLayer(placeMarkersLayer);
+        }
+      });
+
+      let usingSatellite = true;
+      const layerBtn = document.getElementById("layerToggle");
+      layerBtn.addEventListener("click", () => {
+        if (usingSatellite) {
+          map.removeLayer(satelliteLayer);
+          map.removeLayer(satelliteLabelsLayer);
+          streetLayer.addTo(map);
+          layerBtn.textContent = "Street";
+        } else {
+          map.removeLayer(streetLayer);
+          satelliteLayer.addTo(map);
+          satelliteLabelsLayer.addTo(map);
+          layerBtn.textContent = "Satellite";
+        }
+        usingSatellite = !usingSatellite;
+      });
+
+      let tileErrors = 0;
+      satelliteLayer.on("tileerror", () => {
+        tileErrors++;
+        if (tileErrors >= 4 && usingSatellite) {
+          map.removeLayer(satelliteLayer);
+          map.removeLayer(satelliteLabelsLayer);
+          streetLayer.addTo(map);
+          layerBtn.textContent = "Street (Fallback)";
+          usingSatellite = false;
+        }
+      });
+
+      map.on("click", (e) => {
+        selectLocation(e.latlng.lat, e.latlng.lng);
+      });
+
+      function syncFilterButtons(filterValue) {
+        document.querySelectorAll("[data-filter]").forEach((el) => {
+          el.classList.toggle("active", el.getAttribute("data-filter") === filterValue);
+        });
+      }
+
+      document.querySelectorAll("[data-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          syncFilterButtons(btn.getAttribute("data-filter"));
+        });
+      });
+    })();
+
+    async function measureLatencyMs(testFile) {
+      const samples = [];
+      for (let i = 0; i < 4; i++) {
+        const start = performance.now();
+        await fetch(`${testFile}?rtt=${Date.now()}_${i}`, {
+          headers: { Range: "bytes=0-0" },
+          cache: "no-store"
+        });
+        samples.push(performance.now() - start);
+      }
+      samples.sort((a, b) => a - b);
+      return Math.round((samples[1] + samples[2]) / 2);
+    }
+
+    async function runSpeedTest() {
+      const btn = document.getElementById("testBtn");
+      const status = document.getElementById("statusPill");
+      btn.disabled = true;
+      btn.textContent = "Testing (8 MB)... 0%";
+      status.textContent = "Running";
+      document.getElementById("pingOut").textContent = "...";
+      document.getElementById("speedOut").textContent = "...";
+
+      try {
+        const testFile = "test-8mb.bin";
+        const expectedBytes = 8_388_608;
+
+        latestPing = await measureLatencyMs(testFile);
+        document.getElementById("pingOut").textContent = `${latestPing} ms`;
+
+        const dlStart = performance.now();
+        const res = await fetch(`${testFile}?dl=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        let receivedBytes = 0;
+        let peakWindowMbps = 0;
+        const samples = [];
+
+        if (res.body && res.body.getReader) {
+          const reader = res.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const now = performance.now();
+            receivedBytes += value.byteLength;
+            samples.push({ t: now, bytes: receivedBytes });
+
+            const windowStart = now - 1500;
+            const base = samples.find((s) => s.t >= windowStart) || samples[0];
+            const dtSec = Math.max((now - base.t) / 1000, 0.2);
+            const windowMbps = ((receivedBytes - base.bytes) * 8) / (dtSec * 1_000_000);
+            if (windowMbps > peakWindowMbps) peakWindowMbps = windowMbps;
+
+            const pct = Math.min(100, Math.round((receivedBytes / expectedBytes) * 100));
+            btn.textContent = `Testing (8 MB)... ${pct}%`;
+          }
+        } else {
+          const blob = await res.blob();
+          receivedBytes = blob.size;
+        }
+
+        const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.25);
+        const avgMbps = (receivedBytes * 8) / (elapsedSec * 1_000_000);
+        const reportedMbps = peakWindowMbps > 0 ? Math.max(avgMbps, peakWindowMbps * 0.9) : avgMbps;
+        latestSpeed = Number(reportedMbps.toFixed(2));
+
+        document.getElementById("speedOut").textContent = `${latestSpeed} Mbps`;
+        document.getElementById("speedOut").style.color = speedColor(latestSpeed);
+        status.textContent = "Complete";
+      } catch (err) {
+        alert("Speed test failed: " + err.message);
+        document.getElementById("pingOut").textContent = "--";
+        document.getElementById("speedOut").textContent = "--";
+        document.getElementById("speedOut").style.color = "";
+        status.textContent = "Error";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "1. Run Speed Test (8 MB)";
+      }
+    }
+  </script>
+</body>
+</html>
