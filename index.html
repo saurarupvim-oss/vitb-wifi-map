@@ -658,7 +658,7 @@
       filtered.forEach((spot) => {
         const mbps = spot.download_mbps ?? spot.speedMbps;
         const ping = spot.ping_ms ?? spot.pingMs;
-        const loc = spot.location ?? spot.name ?? "Campus Spot";
+        const loc = spot.location ?? spot.label ?? spot.name ?? "Campus Spot";
         const color = speedColor(Number(mbps ?? 0));
 
         const marker = L.circleMarker([spot.lat, spot.lng], {
@@ -697,7 +697,7 @@
         .map((spot) => {
           const mbps = spot.download_mbps ?? spot.speedMbps;
           const ping = spot.ping_ms ?? spot.pingMs;
-          const loc = spot.location ?? spot.name ?? "Campus Spot";
+          const loc = spot.location ?? spot.label ?? spot.name ?? "Campus Spot";
           const spdText = mbps != null ? `${mbps} Mbps` : "-- Mbps";
           const color = speedColor(Number(mbps ?? 0));
           return `
@@ -764,6 +764,7 @@
 
       const payload = {
         location,
+        label: location,
         notes,
         lat: Number(selectedLatLng.lat),
         lng: Number(selectedLatLng.lng),
